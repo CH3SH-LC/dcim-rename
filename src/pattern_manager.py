@@ -3,7 +3,7 @@ Pattern manager for handling file renaming patterns and rules
 """
 import re
 import os
-from time import strftime, strptime, localtime
+from time import strftime, strptime, localtime, mktime
 import exifread
 from typing import Optional, Dict, Any, Tuple
 
@@ -81,17 +81,24 @@ class PatternManager:
         return name, ext
 
     def generate_new_name(self, original_name: str, pattern_info: Dict[str, str],
-                         file_path: str = None) -> Tuple[Optional[str], Optional[str]]:
-        """Generate new filename based on pattern type and original name"""
+                         file_path: str = None, offset: int = 0) -> Tuple[Optional[str], Optional[str]]:
+        """Generate new filename based on pattern type and original name
+
+        offset: seconds added to the resolved time, used to avoid duplicate names
+        """
         try:
             file_name, file_ext = self._extract_name_and_ext(original_name)
+            # 非时间类规则的新文件名无法顺延，重名直接报错
+            if offset and pattern_info['rename_type'] not in ('timestamp', 'exif', 'creation_time'):
+                return None, f"Duplicate name for {original_name}"
 
             if pattern_info['rename_type'] == 'timestamp':
                 # Handle timestamp-based filenames
                 time_stamp = int(file_name.replace('mmexport', '')
                                        .replace('microMsg.', '')
-                                       .replace('Image_', ''))
-                time_local = localtime(time_stamp/1000)
+                                       .replace('Image_', '')
+                                       .replace('h_', ''))
+                time_local = localtime(time_stamp/1000 + offset)
                 prefix = 'VID_' if self.is_video(original_name) else 'IMG_'
                 new_name = f"{prefix}{strftime('%Y%m%d_%H%M%S', time_local)}.{file_ext}"
             
@@ -128,12 +135,14 @@ class PatternManager:
                     if dt_str:
                         dt = strptime(dt_str, "%Y:%m:%d %H:%M:%S")
                         prefix = 'VID_' if self.is_video(original_name) else 'IMG_'
+                        if offset:
+                            dt = localtime(mktime(dt) + offset)
                         new_name = f"{prefix}{strftime('%Y%m%d_%H%M%S', dt)}.{file_ext}"
                     else:
                         # Fall back to creation time
                         try:
                             ctime = os.path.getctime(file_path)
-                            time_local = localtime(ctime)
+                            time_local = localtime(ctime + offset)
                             prefix = 'VID_' if self.is_video(original_name) else 'IMG_'
                             new_name = f"{prefix}{strftime('%Y%m%d_%H%M%S', time_local)}.{file_ext}"
                         except OSError as e:
@@ -147,7 +156,7 @@ class PatternManager:
                     return None, "No file path provided for creation time"
                 try:
                     ctime = os.path.getctime(file_path)
-                    time_local = localtime(ctime)
+                    time_local = localtime(ctime + offset)
                     prefix = 'VID_' if self.is_video(original_name) else 'IMG_'
                     new_name = f"{prefix}{strftime('%Y%m%d_%H%M%S', time_local)}.{file_ext}"
                 except OSError as e:
@@ -164,7 +173,6 @@ class PatternManager:
                 if not re.match(TARGET_IMAGE_PATTERN, new_name.split('.')[0]):
                     return None, f"Generated name {new_name} does not match target pattern"
 
-            print(f" |-+ {new_name}  <-  {original_name}")
             return new_name, None
 
         except Exception as e:

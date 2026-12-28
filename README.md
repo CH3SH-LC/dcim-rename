@@ -23,16 +23,15 @@
 
 ### 当前支持的 patterns
 
-```python
-good_img_pattern = r'((IMG|PANO|Screenshot|PXL)_\d{8}_\d{6}(_HDR)?(_\w+\.\w+\..+)?\.(jpg|JPG|jpeg|JPEG|HEIC|heic|png|PNG))'
+规则集中在 `src/config.py`（`IMAGE_PATTERNS` / `VIDEO_PATTERNS`），主要覆盖：
 
-next1_img_pattern = r'\d{13}\.(jpg|JPG|jpeg|JPEG|HEIC|heic|png|PNG)'
-next2_img_pattern = r'IMG_\d{8}_\d{6}.+\.(jpg|JPG|jpeg|JPEG|HEIC|heic|png|PNG)'
-next3_img_pattern = r'IMG\d{14}\.(jpg|JPG|jpeg|JPEG|HEIC|heic|png|PNG)'
-next4_img_pattern = r'(mmexport|microMsg\.|Image_)\d{13}\.(jpg|JPG|jpeg|JPEG|HEIC|heic|png|PNG)'
-next5_img_pattern = r'\d{8}_\d{6}(_HDR)?\.(jpg|JPG|jpeg|JPEG|HEIC|heic|png|PNG)'
-next6_img_pattern = r'\d{4}-\d{2}-\d{2}\s\d{2}\.\d{2}\.\d{2}\.(jpg|JPG|jpeg|JPEG|HEIC|heic|png|PNG)'
-```
+- `IMG_YYYYMMDD_HHMMSS`、`Screenshot_...` 等已符合规范的文件名；`PANO_`、`PXL_` 前缀会被统一为 `IMG_`
+- 13 位毫秒时间戳：`mmexport...`、`microMsg.`、`Image_`、`h_` 开头的文件名
+- 缺少 `IMG_` / `VID_` 前缀、缺少下划线、带有多余后缀的文件名
+- `YYYY-MM-DD HH.MM.SS` 日期格式
+- 文件名中不含时间时读取 EXIF，仍无法确定则使用文件创建时间
+
+同一秒内多个文件得到相同的新文件名时，会依次顺延 1 秒，避免重名。
 
 ### 目标文件名
 
@@ -49,9 +48,23 @@ pip install -r requirements.txt
 
 ### 运行
 
+在项目根目录下执行（`Database` 路径按当前工作目录解析）：
+
 ```bash
-python Check.py
+python src/Main.py
 ```
+
+Windows 下也可以直接双击 `!Run.cmd`。程序先扫描目录并把重命名计划写入 `Database/<名称>.json`（已被 git 忽略），确认后在菜单中执行：
+
+- `all` / `err` / `good` / `next` | 查看全部、失败、已规范、待重命名的文件
+- `rename` / `restore` | 执行重命名 / 恢复原名
+- `q` | 退出
+
+### 目录结构
+
+- `src/` | 当前版本：`Main.py` 扫描并生成重命名计划，`Rename.py` 执行或恢复重命名，`config.py` 命名规则，`pattern_manager.py` 规则匹配
+- `Mobile/` | 手机端使用的旧版脚本：`Check.py` 扫描，`Rename.py <数据库名>` 重命名；`OriginalMain.py` 为重构前的主程序留档
+- `clean-sync-conflict.py` | 清理同步产生的 `.sync-conflict-*` 文件
 
 <a href="https://github.com/Steven-nagisa-Y/dcim-rename">
   <img align="center" src="https://github-readme-stats.vercel.app/api/pin/?username=Steven-nagisa-Y&repo=dcim-rename" />

@@ -1,5 +1,6 @@
 img/
 Database/*.json
+Mobile/Database/*.json
 
 
 # General

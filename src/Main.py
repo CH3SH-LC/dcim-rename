@@ -89,7 +89,8 @@ def write_preference(db_name, path) -> List:
     """
     db_file = f"./Database/{SAVED_DB}.json"
     if not os.path.exists(db_file):
-        db = create_db(SAVED_DB)
+        # 不使用 create_db，避免把全局 DB_NAME 改成偏好库名
+        db = TinyDB(db_file)
     else:
         db = TinyDB(db_file)
     exist = db.get(Query().db_name == db_name)
@@ -219,7 +220,19 @@ def do_rename(dirname, file, db, pattern_info=None, file_path=None, msg=None):
             pattern_info = {'rename_type': 'creation_time'}
             
     pattern_manager = PatternManager()
-    new_name, error = pattern_manager.generate_new_name(file, pattern_info, file_path)
+    # 同一秒内多个文件会生成相同的新文件名，依次顺延 1 秒直到不与数据库中已有记录重名
+    Photo = Query()
+    for offset in range(60):
+        new_name, error = pattern_manager.generate_new_name(file, pattern_info, file_path, offset)
+        if error or not db_get(db, Photo.new, new_name):
+            break
+    else:
+        # 顺延 60 秒后仍重名，放弃改名，避免改名时覆盖同名文件
+        error = f"Duplicate name for {file}"
+    if error:
+        print(f" |-+ [ERROR] {error}  <-  {file}")
+    else:
+        print(f" |-+ {new_name}  <-  {file}")
     
     if error:
         # Log error and mark status as ERROR
@@ -287,7 +300,7 @@ def main() -> str:
     for dirpath, _, files in os.walk(path):
         for file in files:
             count['all'] += 1
-            print(f"\rALL: {count['all']} WEIRD: {count['weird']}\n", end='', flush=True)  # 实时更新计数
+            print(f"\rALL: {count['all']} WEIRD: {count['weird']}", end='', flush=True)  # 实时更新计数
             file_path = os.path.join(dirpath, file)
             
             if pattern_manager.is_image(file):
@@ -298,7 +311,7 @@ def main() -> str:
                 else:
                     pattern_info = pattern_manager.get_image_pattern_match(file)
                     if pattern_info:
-                        print(f"[INFO] Match {pattern_info['description']} {file}")
+                        print(f"\n[INFO] Match {pattern_info['description']} {file}")
                         do_rename(dirpath, file, db, pattern_info, file_path)
                         count['weird'] += 1
                     else:
@@ -309,8 +322,9 @@ def main() -> str:
                             pattern_info = {'rename_type': 'exif'}
                             do_rename(dirpath, file, db, pattern_info, file_path)
                         else:
-                            msg = f'[WARN] File does not has EXIF: {file}'
-                            do_rename(dirpath, file, db, None, None, msg=msg)
+                            # 无 EXIF 时按文件创建时间命名
+                            do_rename(dirpath, file, db, {'rename_type': 'creation_time'}, file_path)
+                            msg = f'\n[WARN] File does not has EXIF: {file}'
                             print(msg)
                             
             elif pattern_manager.is_video(file):
@@ -322,7 +336,7 @@ def main() -> str:
                 else:
                     pattern_info = pattern_manager.get_video_pattern_match(file)
                     if pattern_info:
-                        print(f"[INFO] Match {pattern_info['description']} {file}")
+                        print(f"\n[INFO] Match {pattern_info['description']} {file}")
                         do_rename(dirpath, file, db, pattern_info)
                         count['weird'] += 1
                     else:
@@ -337,7 +351,7 @@ def main() -> str:
                 count['all'] -= 1
                 continue
 
-    print(f"\n[INFO] 处理完成")
+    print(f"\n\n[INFO] 处理完成")
     print(f"[INFO] 共发现{count['all']}个文件")
     print(f"[INFO] 其中视频{count['video']}个")
     print(f"[INFO] 规范文件名{count['good']}个")
